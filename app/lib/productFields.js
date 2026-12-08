@@ -59,6 +59,7 @@ export const VARIANT_METAFIELDS = [
   { key: "omnia", label: "Omnia-ID", type: "single_line_text_field" },
   { key: "omnia_min", label: "Min-Preis", type: "single_line_text_field" },
   { key: "omnia_max", label: "Max-Preis", type: "single_line_text_field" },
+  { key: "omnia_abschlag", label: "Omnia-Abschlag €", type: "number_decimal" },
   { key: "aussenlager", label: "Außenlager", type: "number_integer" },
   { key: "melde", label: "Meldebestand", type: "number_integer" },
   { key: "google_unit_pricing_measure", label: "Grundpreis-Menge", type: "single_line_text_field" },
@@ -105,6 +106,8 @@ export function checkProduct(p) {
       else if (min > max) add("critical", `${name}Min ${min} liegt über Max ${max} – Omnia lehnt ab`);
       else if (price !== null && (price < min - 0.001 || price > max + 0.001)) add("info", `${name}Preis liegt außerhalb Min/Max (wird beim nächsten Repricer-Lauf angepasst)`);
     }
+    const ab = num(v.meta?.omnia_abschlag);
+    if (String(v.meta?.omnia_abschlag ?? "").trim() && (ab === null || ab < 0)) add("critical", `${name}Omnia-Abschlag ist keine gültige Zahl`);
     if (!v.meta?.google_unit_pricing_measure?.trim()) add("info", `${name}Grundpreis-Menge fehlt`);
     if (!num(v.weight)) add("warning", `${name}Versandgewicht fehlt`);
   }

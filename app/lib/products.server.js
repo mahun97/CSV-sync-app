@@ -111,7 +111,7 @@ export async function loadProduct(admin, gid) {
 }
 
 function metaValue(field, value) {
-  if (field.key === "omnia_min" || field.key === "omnia_max") return String(value ?? "").replace(",", ".").trim();
+  if (field.key === "omnia_min" || field.key === "omnia_max" || field.key === "omnia_abschlag") return String(value ?? "").replace(",", ".").trim();
   if (field.kind === "bool" || field.type === "boolean") return value === true || value === "true" ? "true" : "false";
   if (field.kind === "flag10") return value === true || value === "true" || value === "1" ? "1" : "0";
   if (field.type === "number_integer") return String(parseInt(String(value).replace(",", "."), 10) || 0);

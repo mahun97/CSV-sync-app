@@ -13,6 +13,7 @@ import { getSettings } from "./settings.server";
   Jede Entscheidung wird als RepricerEvent protokolliert:
     updated        Preis übernommen
     clamped        Omnia-Empfehlung lag außerhalb Min/Max → auf Grenze gesetzt
+    (Abschlag)     custom.omnia_abschlag > 0: Ziel = Omnia-Empfehlung − Abschlag, nie unter Min
     ek_block       Preis läge unter EK → verworfen, alter Preis bleibt
     below_ek_ok    unter EK, aber Achims Min liegt selbst unter EK → erlaubt
     not_in_omnia   aktiver Artikel mit Repricer-Export fehlt in der Omnia-Antwort
@@ -78,6 +79,7 @@ const VARIANTS_QUERY = `
         omnia: metafield(namespace: "custom", key: "omnia") { value }
         omniaMin: metafield(namespace: "custom", key: "omnia_min") { value }
         omniaMax: metafield(namespace: "custom", key: "omnia_max") { value }
+        omniaAbschlag: metafield(namespace: "custom", key: "omnia_abschlag") { value }
         pricing: metafield(namespace: "custom", key: "pricing") { value }
         pricingPremium: metafield(namespace: "custom", key: "pricing_premium") { value }
         pricingCustomer: metafield(namespace: "custom", key: "pricing_customer") { value }
@@ -208,11 +210,29 @@ export async function runRepricer({ trigger = "manual", dryRun = false, slotKey 
         ev("data", "warning", v, { ...base, message: `${why} – Omnia überspringt diesen Artikel beim Import` });
       }
 
-      let target = rec;
+      // Abschlag: Achim unterbietet Omnia um einen festen Betrag (z. B. 1 € → 10,00 wird 9,00)
+      const abschlag = num(v.omniaAbschlag?.value);
+      const hasAbschlag = abschlag !== null && abschlag > 0;
+      let target = hasAbschlag ? round2(rec - abschlag) : rec;
       let clampedNow = false;
-      if (clamp && validRange && (rec < min - 0.001 || rec > max + 0.001)) {
-        target = rec < min ? min : max;
-        clampedNow = true;
+      let abschlagAtMin = false;
+      if (clamp && validRange && (target < min - 0.001 || target > max + 0.001)) {
+        // liegt nur wegen des Abschlags unter Min → Min ist das Ziel, das ist gewollt und keine Warnung
+        if (hasAbschlag && rec >= min - 0.001 && target < min) abschlagAtMin = true;
+        else clampedNow = true;
+        target = target < min ? min : max;
+      } else if (hasAbschlag && validRange && target < min - 0.001) {
+        // Abschlag drückt nie unter Min, auch wenn die Begrenzung ausgeschaltet ist
+        target = min;
+        abschlagAtMin = true;
+      }
+      const abschlagText = hasAbschlag
+        ? `Omnia ${rec.toFixed(2)} € − Abschlag ${abschlag.toFixed(2)} € = ${round2(rec - abschlag).toFixed(2)} €${abschlagAtMin ? ` → auf Min ${min.toFixed(2)} € begrenzt` : ""}`
+        : null;
+      if (!(target > 0)) {
+        c.warnings++;
+        ev("data", "warning", v, { ...base, newPrice: target, message: `${abschlagText || ""} – Preis wäre 0 oder negativ, alter Preis bleibt` });
+        continue;
       }
 
       if (ek && ek > 0) {
@@ -222,7 +242,7 @@ export async function runRepricer({ trigger = "manual", dryRun = false, slotKey 
             ev("below_ek_ok", "info", v, { ...base, newPrice: target, message: `Unter EK-Grenze ${limit.toFixed(2)} €, aber Min ${min} liegt bewusst darunter` });
           } else {
             c.ekBlocked++;
-            ev("ek_block", "error", v, { ...base, newPrice: target, message: `Preis ${target.toFixed(2)} € unter EK-Grenze ${limit.toFixed(2)} € – alter Preis bleibt` });
+            ev("ek_block", "error", v, { ...base, newPrice: target, message: `${abschlagText ? abschlagText + ": " : ""}Preis ${target.toFixed(2)} € unter EK-Grenze ${limit.toFixed(2)} € – alter Preis bleibt` });
             continue;
           }
         }
@@ -233,7 +253,7 @@ export async function runRepricer({ trigger = "manual", dryRun = false, slotKey 
         ev("clamped", "warning", v, {
           ...base,
           newPrice: target,
-          message: `Omnia ${rec.toFixed(2)} € außerhalb Min/Max ${min}–${max} → ${target.toFixed(2)} € (Omnia hat die Grenzen vermutlich noch nicht importiert)`,
+          message: `${hasAbschlag ? abschlagText : `Omnia ${rec.toFixed(2)} €`} außerhalb Min/Max ${min}–${max} → ${target.toFixed(2)} € (Omnia hat die Grenzen vermutlich noch nicht importiert)`,
         });
       }
 
@@ -246,6 +266,7 @@ export async function runRepricer({ trigger = "manual", dryRun = false, slotKey 
         v,
         base,
         target,
+        abschlagText,
         variantId: v.id,
         pricing: patchPricing(pricing, target),
         premium: patchPricing(parseJson(v.pricingPremium?.value), target),
@@ -270,7 +291,8 @@ export async function runRepricer({ trigger = "manual", dryRun = false, slotKey 
           ev("error", "error", it.v, { ...it.base, newPrice: it.target, message: errs.map((e) => e.message).join("; ") });
         } else {
           c.updated++;
-          ev("updated", "info", it.v, { ...it.base, newPrice: it.target, message: dryRun ? "Probelauf – nicht geschrieben" : null });
+          const msg = [it.abschlagText, dryRun ? "Probelauf – nicht geschrieben" : null].filter(Boolean).join(" · ") || null;
+          ev("updated", "info", it.v, { ...it.base, newPrice: it.target, message: msg });
         }
       }
     }

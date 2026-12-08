@@ -144,6 +144,7 @@ export const loader = async ({ request, params }) => {
                 ...emptyVariant().meta,
                 omnia_min: v.meta.omnia_min,
                 omnia_max: v.meta.omnia_max,
+                omnia_abschlag: v.meta.omnia_abschlag,
                 google_unit_pricing_measure: v.meta.google_unit_pricing_measure,
                 google_unit_pricing_base_measure: v.meta.google_unit_pricing_base_measure,
                 varianteninhalt: v.meta.varianteninhalt,
@@ -331,7 +332,7 @@ function VariantTable({ variants, isNew, optionName, setOptionName, onChange, on
   return (
     <BlockStack gap="300">
       <div style={{ overflowX: "auto" }}>
-        <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 940, tableLayout: "fixed" }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1010, tableLayout: "fixed" }}>
           <colgroup>
             <col />
             <col style={{ width: 120 }} />
@@ -341,6 +342,7 @@ function VariantTable({ variants, isNew, optionName, setOptionName, onChange, on
             <col style={{ width: 118 }} />
             <col style={{ width: 76 }} />
             <col style={{ width: 76 }} />
+            <col style={{ width: 70 }} />
             <col style={{ width: 76 }} />
             <col style={{ width: 76 }} />
           </colgroup>
@@ -354,6 +356,7 @@ function VariantTable({ variants, isNew, optionName, setOptionName, onChange, on
               <th style={head}>Spanne</th>
               <th style={{ ...head, textAlign: "right" }}>Min €</th>
               <th style={{ ...head, textAlign: "right" }}>Max €</th>
+              <th style={{ ...head, textAlign: "right" }}><Tooltip content="Omnia-Preis minus diesen Betrag (z. B. 1 → aus 10,00 wird 9,00). Nie unter Min. Leer = Omnia-Preis."><span>Abschlag €</span></Tooltip></th>
               <th style={{ ...head, textAlign: "right" }}>Bestand</th>
               <th style={head} />
             </tr>
@@ -389,6 +392,7 @@ function VariantTable({ variants, isNew, optionName, setOptionName, onChange, on
                   </td>
                   <td style={{ ...td }}><Cell value={v.meta.omnia_min} onChange={setMeta("omnia_min")} align="right" invalid={min !== null && max !== null && min > max} /></td>
                   <td style={{ ...td }}><Cell value={v.meta.omnia_max} onChange={setMeta("omnia_max")} align="right" invalid={min !== null && max !== null && min > max} /></td>
+                  <td style={{ ...td }}><Cell value={v.meta.omnia_abschlag} onChange={setMeta("omnia_abschlag")} align="right" placeholder="–" invalid={String(v.meta.omnia_abschlag ?? "").trim() !== "" && !(num(v.meta.omnia_abschlag) >= 0)} /></td>
                   <td style={{ ...td }}><Cell value={v.stock} onChange={set("stock")} align="right" /></td>
                   <td style={{ ...td, whiteSpace: "nowrap" }}>
                     <Tooltip content="Weitere Felder"><Button size="slim" variant="tertiary" icon={EditIcon} onClick={() => onMore(i)} accessibilityLabel="Weitere Felder" /></Tooltip>
@@ -405,7 +409,7 @@ function VariantTable({ variants, isNew, optionName, setOptionName, onChange, on
       <InlineStack align="space-between" blockAlign="center" gap="200">
         <InlineStack gap="200">
           <Button icon={PlusIcon} onClick={onAdd}>Geschmack hinzufügen</Button>
-          {variants.length > 1 && <Button variant="tertiary" onClick={onApplyFirst}>Preis, EK und Min/Max der ersten Zeile für alle übernehmen</Button>}
+          {variants.length > 1 && <Button variant="tertiary" onClick={onApplyFirst}>Preis, EK, Min/Max und Abschlag der ersten Zeile für alle übernehmen</Button>}
         </InlineStack>
         {isNew && (
           <div style={{ width: 220 }}>
@@ -581,7 +585,7 @@ function Editor() {
   const setVariant = (i, v) => update({ variants: p.variants.map((x, j) => (j === i ? v : x)) });
   const addVariant = () => {
     const first = p.variants[0];
-    update({ variants: [...p.variants, emptyVariant({ price: first?.price || "", cost: first?.cost || "", weight: first?.weight || "", meta: { ...emptyVariant().meta, omnia_min: first?.meta.omnia_min || "", omnia_max: first?.meta.omnia_max || "", google_unit_pricing_measure: first?.meta.google_unit_pricing_measure || "", google_unit_pricing_base_measure: first?.meta.google_unit_pricing_base_measure || "" } })] });
+    update({ variants: [...p.variants, emptyVariant({ price: first?.price || "", cost: first?.cost || "", weight: first?.weight || "", meta: { ...emptyVariant().meta, omnia_min: first?.meta.omnia_min || "", omnia_max: first?.meta.omnia_max || "", omnia_abschlag: first?.meta.omnia_abschlag || "", google_unit_pricing_measure: first?.meta.google_unit_pricing_measure || "", google_unit_pricing_base_measure: first?.meta.google_unit_pricing_base_measure || "" } })] });
   };
   const removeVariant = (i) => {
     const v = p.variants[i];
@@ -590,7 +594,7 @@ function Editor() {
   };
   const applyFirst = () => {
     const f = p.variants[0];
-    update({ variants: p.variants.map((v, i) => (i === 0 ? v : { ...v, price: f.price, cost: f.cost, meta: { ...v.meta, omnia_min: f.meta.omnia_min, omnia_max: f.meta.omnia_max } })) });
+    update({ variants: p.variants.map((v, i) => (i === 0 ? v : { ...v, price: f.price, cost: f.cost, meta: { ...v.meta, omnia_min: f.meta.omnia_min, omnia_max: f.meta.omnia_max, omnia_abschlag: f.meta.omnia_abschlag } })) });
   };
 
   const save = (force = false) => {
