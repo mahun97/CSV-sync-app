@@ -68,7 +68,7 @@ const getStockStatus = (qty) => {
 /* =======================
    FILTER LOGIC
    Both filters now use Shopify inventoryQuantity (shopifyQty) as the
-   stock value — NOT the hauptlager metafield.
+   stock value. (Metafeld custom.hauptlager am 08.12.26 entfernt, wurde nie gelesen.)
 
    lowMain:        shopifyQty <= aussenlagerQty
    lowAfterReorder: shopifyQty - meldeQty <= aussenlagerQty
@@ -138,7 +138,6 @@ export const loader = async ({ request }) => {
                     inventoryQuantity
 
                     aussenlager: metafield(namespace: "custom", key: "aussenlager") { value }
-                    hauptlager:  metafield(namespace: "custom", key: "hauptlager")  { value }
                     melde:       metafield(namespace: "custom", key: "melde")       { value }
 
                     inventoryItem {
@@ -174,64 +173,6 @@ export const loader = async ({ request }) => {
     afterCursor = edges.length > 0 ? edges[edges.length - 1].cursor : null;
 
     if (allEdges.length >= 5000) break;
-  }
-
-  // ─────────────────────────────────────────────────────────────────────
-  // AUTO-CORRECT HAUPTLAGER
-  // For every variant where hauptlager metafield is set but <= 0,
-  // fetch real on-hand (available + committed) and write it back.
-  // ─────────────────────────────────────────────────────────────────────
-  const correctionPromises = [];
-
-  for (const edge of allEdges) {
-    for (const variantEdge of edge.node.variants.edges) {
-      const variant = variantEdge.node;
-
-      const rawHauptlager = variant.hauptlager?.value;
-      if (rawHauptlager === null || rawHauptlager === undefined) continue;
-
-      const hauptlagerNum = Number(rawHauptlager);
-      if (hauptlagerNum > 0) continue;
-
-      const quantities =
-        variant.inventoryItem?.inventoryLevels?.edges[0]?.node?.quantities || [];
-      const available = quantities.find((q) => q.name === "available")?.quantity || 0;
-      const committed = quantities.find((q) => q.name === "committed")?.quantity || 0;
-      const onHand    = available + committed;
-
-      if (onHand === hauptlagerNum) continue;
-
-      correctionPromises.push(
-        admin.graphql(
-          `mutation metafieldsSet($metafields: [MetafieldsSetInput!]!) {
-            metafieldsSet(metafields: $metafields) {
-              userErrors { field message }
-            }
-          }`,
-          {
-            variables: {
-              metafields: [{
-                ownerId:   variant.id,
-                namespace: "custom",
-                key:       "hauptlager",
-                value:     String(onHand),
-                type:      "number_integer",
-              }],
-            },
-          },
-        ).then(async (mutRes) => {
-          const mutData = await mutRes.json();
-          const errors  = mutData.data?.metafieldsSet?.userErrors;
-          if (!errors?.length) {
-            variant.hauptlager = { value: String(onHand) };
-          }
-        }),
-      );
-    }
-  }
-
-  if (correctionPromises.length > 0) {
-    await Promise.all(correctionPromises);
   }
 
   // ── Attach DB warehouse / reorder data ──────────────────────────────
@@ -438,35 +379,6 @@ export const action = async ({ request }) => {
     const variantId        = form.get("variantId");
     const inventoryItemId  = form.get("inventoryItemId");
     const newAussenlager   = parseInt(form.get("newAussenlager"),   10) || 0;
-    const shopifyInventory = parseInt(form.get("shopifyInventory"), 10) || 0;
-    let   newHauptlager    = shopifyInventory - newAussenlager;
-
-    if (newHauptlager <= 0 && inventoryItemId) {
-      const onHandRes = await admin.graphql(
-        `query getOnHand($id: ID!) {
-          inventoryItem(id: $id) {
-            inventoryLevels(first: 1) {
-              edges {
-                node {
-                  quantities(names: ["available", "committed"]) {
-                    name
-                    quantity
-                  }
-                }
-              }
-            }
-          }
-        }`,
-        { variables: { id: inventoryItemId } },
-      );
-      const onHandData = await onHandRes.json();
-      const quantities =
-        onHandData.data?.inventoryItem?.inventoryLevels?.edges[0]?.node?.quantities || [];
-      const available = quantities.find((q) => q.name === "available")?.quantity || 0;
-      const committed = quantities.find((q) => q.name === "committed")?.quantity || 0;
-      newHauptlager   = available + committed;
-    }
-
     const result = await admin.graphql(
       `mutation metafieldsSet($metafields: [MetafieldsSetInput!]!) {
         metafieldsSet(metafields: $metafields) {
@@ -480,10 +392,6 @@ export const action = async ({ request }) => {
             {
               ownerId: variantId, namespace: "custom", key: "aussenlager",
               value: String(newAussenlager), type: "number_integer",
-            },
-            {
-              ownerId: variantId, namespace: "custom", key: "hauptlager",
-              value: String(newHauptlager), type: "number_integer",
             },
           ],
         },
